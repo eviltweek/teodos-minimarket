@@ -37,12 +37,10 @@
 
 ## ⚙️ Configuración y Ejecución
 
-1. **Variables de Entorno (`.env.local`):**
-   ```env
-   NEXT_PUBLIC_SUPABASE_URL=https://qqbeakcxdkjfuupjdgiw.supabase.co
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGci...
+1. **Instalar dependencias:**
+   ```bash
+   npm install
    ```
-   *(Este archivo se encuentra protegido en `.gitignore` para no exponer credenciales sensibles)*
 
 2. **Iniciar en modo desarrollo:**
    ```bash
