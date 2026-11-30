@@ -55,3 +55,26 @@
    npm run build
    npm run start
    ```
+
+---
+
+## 📅 Bitácora de Desarrollo del Proyecto
+
+| Fecha | Hito / Tarea Realizada | Estado | Detalle Técnico |
+| :--- | :--- | :--- | :--- |
+| **01/11/2026** | Modelo de datos relacional en PostgreSQL | ✅ Completado | Tablas `rol`, `usuario`, `producto`, `proveedor`, `imagen_producto`, `movimiento_inventario`. |
+| **01/11/2026** | Inicialización PWA con Next.js 14 App Router | ✅ Completado | Configuración de Service Worker, Web App Manifest e iconos responsivos. |
+| **01/11/2026** | Autenticación Supabase Auth y sincronización de roles | ✅ Completado | Pantalla de registro obligatoria con asignación de rol (`Administrador`, `Cajero`, `Reponedor`). |
+| **01/11/2026** | HU 1: Stock Góndola vs Almacén + Lector de Código de Barras | ✅ Completado | Escáner con cámara móvil, feedback auditivo beep y tarjetas de producto en tiempo real. |
+| **01/11/2026** | HU 2: Faltantes y Pedidos WhatsApp por Proveedor | ✅ Completado | Agrupación automática por proveedor y generación de pedidos con 1 clic a WhatsApp. |
+| **01/11/2026** | HU 3: Ingreso de Mercadería y Fotos a Supabase Storage | ✅ Completado | Subida a bucket público `productos` y registro de movimiento en kardex. |
+| **01/11/2026** | HU 4: Historial de Costos y Márgenes (Solo Administrador) | ✅ Completado | Restricción de seguridad por rol y visualización de evolución de costos de compra. |
+| **01/11/2026** | HU 6: Auditoría de Stock Físico y Descuadres (+/-) | ✅ Completado | Recuento físico comparativo y justificación de descuadres. |
+| **01/11/2026** | HU 7: Caja Registradora / POS táctil con descuento automático | ✅ Completado | Cobro en múltiples medios de pago y resta en tiempo real del stock en góndola. |
+| **01/11/2026** | Módulo de Gestión de Proveedores | ✅ Completado | Directorio telefónico, correo y creación de nuevos proveedores conectados a Supabase. |
+| **01/11/2026** | Redirección Home en Logo/Nombre "Teodos" | ✅ Completado | Acceso directo a consulta de inventario reseteando filtros y scroll. |
+| **01/11/2026** | Arquitectura RLS en Supabase y Trigger `SECURITY DEFINER` | ✅ Completado | Seguridad de nivel empresarial en base de datos y resolución de error 42501. |
+| **01/11/2026** | Optimización de Interfaz Responsive para PC | ✅ Completado | Dock flotante en `BottomNav` y compensación de scroll `pb-52` para tarjetas. |
+| **25/11/2026** | Optimización de Service Worker (Network-First) | ✅ Completado | Corrección de errores 404 por desincronización de caché estática. |
+| **30/11/2026** | Integración y versionamiento con Git / GitHub | ✅ Completado | Repositorio remoto vinculado en `eviltweek/teodos-minimarket.git` con claves protegidas. |
+| **30/11/2026** | Configuración para despliegue Cloud en Vercel con HTTPS | ✅ Completado | Soporte nativo para PWA e integración con Supabase Auth Redirect URLs. |
