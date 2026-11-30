@@ -1,36 +1,57 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🛒 Minimarket Teodos - Sistema PWA de Gestión de Inventarios y Ventas
 
-## Getting Started
+**Trabajo Final:** Curso de Innovación y Negocios Digitales (ESAN)  
+**Negocio:** Minimarket Teodos  
+**Problema resuelto:** Sustitución del cuaderno físico por una aplicación web móvil e instalable (PWA) para control de inventarios en piso, quiebres de stock, reposición y compras.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## 🚀 Stack Tecnológico
+- **Lenguaje:** TypeScript
+- **Framework Web:** Next.js 14 (App Router) + React 18
+- **Estilos:** Tailwind CSS + shadcn/ui design tokens
+- **Base de Datos:** PostgreSQL en Supabase
+- **Autenticación:** Supabase Auth (Email / Password)
+- **Almacenamiento de Archivos:** Supabase Storage (Bucket `productos`)
+- **PWA:** Web App Manifest + Service Worker para instalación en celulares (Android & iOS)
+- **Lector de Códigos de Barras:** html5-qrcode con cámara móvil y feedback auditivo
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 👥 Roles del Negocio
+1. **Administrador:** Acceso completo, dashboard de KPIs, historial confidencial de precios de costo y márgenes de ganancia (HU 4), auditorías (HU 6) y gestión general.
+2. **Cajero:** Módulo de cobro rápido / POS táctil (HU 7) con resta automática de stock en góndola, consulta de inventario (HU 1) y lista de faltantes (HU 2).
+3. **Reponedor:** Consulta de stock góndola/almacén (HU 1), recepción de compras con fotos (HU 3), traslado interno a góndola, faltantes (HU 2) y auditoría física (HU 6).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## 📋 Historias de Usuario Desarrolladas
+- **HU 1:** Búsqueda y consulta de stock en tiempo real diferenciando **Góndola** (piso de venta) vs **Almacén** (reserva).
+- **HU 2:** Marcado de productos agotados y generación de **Lista de Faltantes** con exportación directa para pedidos por WhatsApp.
+- **HU 3:** Formulario móvil para ingreso de compras con fotos en Supabase Storage y actualización matemática del stock.
+- **HU 4:** Vista restringida (solo Admin) del historial de precios de costo de compra y cálculo de márgenes comerciales.
+- **HU 6:** Modo Auditoría física para comparar stock en sistema vs contado real, calculando descuadres (+/-).
+- **HU 7:** Caja registradora / POS con validación de existencia en góndola y descuento automático al cobrar.
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## ⚙️ Configuración y Ejecución
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. **Variables de Entorno (`.env.local`):**
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=https://qqbeakcxdkjfuupjdgiw.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGci...
+   ```
+   *(Este archivo se encuentra protegido en `.gitignore` para no exponer credenciales sensibles)*
 
-## Deploy on Vercel
+2. **Iniciar en modo desarrollo:**
+   ```bash
+   npm run dev
+   ```
+   Abre [http://localhost:3000](http://localhost:3000) en tu navegador.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+3. **Compilar para producción:**
+   ```bash
+   npm run build
+   npm run start
+   ```

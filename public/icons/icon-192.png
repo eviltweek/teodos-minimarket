@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <linearGradient id="cartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#grad)" />
+  <g transform="translate(106, 106)" fill="none" stroke="#ffffff" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Store Roof / Canopy -->
+    <path d="M 20 80 L 280 80 L 260 20 L 40 20 Z" fill="#ffffff" fill-opacity="0.2" />
+    <!-- Pillars -->
+    <line x1="50" y1="80" x2="50" y2="240" />
+    <line x1="250" y1="80" x2="250" y2="240" />
+    <line x1="20" y1="240" x2="280" y2="240" stroke-width="24" />
+    <!-- Shopping Cart / Basket inside -->
+    <path d="M 90 140 L 210 140 L 195 195 L 105 195 Z" fill="url(#cartGrad)" stroke="#ffffff" stroke-width="12" />
+    <circle cx="120" cy="215" r="12" fill="#ffffff" />
+    <circle cx="180" cy="215" r="12" fill="#ffffff" />
+    <!-- Fresh checkmark badge -->
+    <circle cx="230" cy="70" r="30" fill="#10b981" stroke="#ffffff" stroke-width="10" />
+    <path d="M 220 70 L 227 77 L 242 62" stroke="#ffffff" stroke-width="8" />
+  </g>
+</svg>
