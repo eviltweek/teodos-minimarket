@@ -357,7 +357,7 @@ export const InventoryService = {
         }
 
         // Registrar movimiento VENTA en Supabase
-        await this.addMovement({
+        const movRes = await this.addMovement({
           id_producto: item.productoId,
           id_usuario: validUserId,
           id_proveedor: null,
@@ -367,6 +367,12 @@ export const InventoryService = {
           precio_costo: null,
           fecha_movimiento: now,
         });
+        if (!movRes.success) {
+          return {
+            success: false,
+            error: `Stock descontado, pero Supabase bloqueó el registro en movimiento_inventario: ${movRes.error}`,
+          };
+        }
       }
 
       return { success: true };
@@ -543,12 +549,7 @@ export const InventoryService = {
     try {
       const { data, error } = await supabase
         .from('movimiento_inventario')
-        .select(`
-          *,
-          producto:id_producto(*),
-          usuario:id_usuario(*),
-          proveedor:id_proveedor(*)
-        `)
+        .select('*')
         .order('fecha_movimiento', { ascending: false });
 
       if (error) {
@@ -564,36 +565,31 @@ export const InventoryService = {
   },
 
   /**
-   * Obtiene movimientos reales en Supabase sin rellenar con datos ficticios si está vacío
+   * Obtiene movimientos reales en Supabase junto con estado de consulta para el Dashboard
    */
-  async getLiveMovements(): Promise<MovimientoInventario[]> {
+  async getLiveMovements(): Promise<{ movements: MovimientoInventario[]; error?: string }> {
     try {
       const { data, error } = await supabase
         .from('movimiento_inventario')
-        .select(`
-          *,
-          producto:id_producto(*),
-          usuario:id_usuario(*),
-          proveedor:id_proveedor(*)
-        `)
+        .select('*')
         .order('fecha_movimiento', { ascending: false });
 
       if (error) {
         console.error('Error al leer movimiento_inventario en Supabase:', error.message);
-      } else if (data) {
-        return data;
+        return { movements: [], error: `${error.message} (${error.code || 'Supabase'})` };
       }
-    } catch (err) {
-      console.error('Excepción en getLiveMovements:', err);
-    }
 
-    return INITIAL_MOVIMIENTOS;
+      return { movements: data || [] };
+    } catch (err: any) {
+      console.error('Excepción en getLiveMovements:', err);
+      return { movements: [], error: err?.message || 'Error de conexión con Supabase' };
+    }
   },
 
   /**
    * Inserta un movimiento en la tabla 'movimiento_inventario' de Supabase
    */
-  async addMovement(mov: Partial<MovimientoInventario>): Promise<void> {
+  async addMovement(mov: Partial<MovimientoInventario>): Promise<{ success: boolean; error?: string }> {
     const validProdId = toValidUuidOrNull(mov.id_producto);
     const validUserId = toValidUuidOrNull(mov.id_usuario);
     const validProvId = toValidUuidOrNull(mov.id_proveedor);
@@ -613,10 +609,25 @@ export const InventoryService = {
     try {
       const { error } = await supabase.from('movimiento_inventario').insert(fullMov);
       if (error) {
-        console.warn('Aviso al insertar movimiento en Supabase:', error.message);
+        console.warn('Aviso al insertar movimiento en Supabase:', error.message, error.code);
+        // Si falla por llave foránea (ej. id_usuario aún no existe en tabla usuario), reintentar sin id_usuario/id_proveedor
+        if (error.code === '23503' || error.message?.toLowerCase().includes('foreign key')) {
+          const { error: retryErr } = await supabase.from('movimiento_inventario').insert({
+            ...fullMov,
+            id_usuario: null,
+            id_proveedor: null,
+          });
+          if (!retryErr) {
+            return { success: true };
+          }
+          return { success: false, error: `${retryErr.message} (Código ${retryErr.code})` };
+        }
+        return { success: false, error: `${error.message} (Código ${error.code})` };
       }
-    } catch (e) {
+      return { success: true };
+    } catch (e: any) {
       console.warn('Excepción al insertar movimiento en Supabase:', e);
+      return { success: false, error: e?.message || 'Error al registrar movimiento' };
     }
   },
 

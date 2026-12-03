@@ -39,14 +39,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isAdmin = profile?.rol_nombre === 'Administrador';
 
   const [movements, setMovements] = useState<MovimientoInventario[]>([]);
+  const [movementsError, setMovementsError] = useState<string | null>(null);
   const [loadingMovements, setLoadingMovements] = useState(true);
   const [period, setPeriod] = useState<PeriodFilter>('todo');
+  const [chartMode, setChartMode] = useState<'ventas' | 'actividad'>('ventas');
 
   const loadMovements = useCallback(async () => {
     setLoadingMovements(true);
+    setMovementsError(null);
     try {
-      const data = await InventoryService.getLiveMovements();
-      setMovements(data);
+      const res = await InventoryService.getLiveMovements();
+      setMovements(res.movements);
+      if (res.error) {
+        setMovementsError(res.error);
+      }
     } finally {
       setLoadingMovements(false);
     }
@@ -193,10 +199,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [filteredMovements, products]);
 
-  // Serie diaria de ventas (últimos 7 días) para gráfico visual
+  // Serie diaria de ventas y actividad (últimos 7 días) para gráfico visual
   const last7DaysChart = useMemo(() => {
     const productMap = new Map(products.map((p) => [p.id_producto, p]));
-    const days: { key: string; label: string; monto: number; unidades: number }[] = [];
+    const days: {
+      key: string;
+      label: string;
+      monto: number;
+      unidadesVendidas: number;
+      unidadesTotales: number;
+      movimientosCount: number;
+    }[] = [];
     const now = new Date();
 
     for (let i = 6; i >= 0; i--) {
@@ -205,29 +218,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         d.getDate()
       ).padStart(2, '0')}`;
       const label = d.toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
-      days.push({ key, label, monto: 0, unidades: 0 });
+      days.push({
+        key,
+        label,
+        monto: 0,
+        unidadesVendidas: 0,
+        unidadesTotales: 0,
+        movimientosCount: 0,
+      });
     }
 
     const dayMap = new Map(days.map((d) => [d.key, d]));
 
     for (const m of movements) {
-      if (m.tipo_movimiento !== 'VENTA') continue;
       const d = new Date(m.fecha_movimiento);
       if (Number.isNaN(d.getTime())) continue;
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
         d.getDate()
       ).padStart(2, '0')}`;
       const bucket = dayMap.get(key);
-      if (bucket) {
-        const qty = Math.abs(Number(m.cantidad || 0));
+      if (!bucket) continue;
+
+      const qty = Math.abs(Number(m.cantidad || 0));
+      bucket.movimientosCount += 1;
+      bucket.unidadesTotales += qty;
+
+      if (m.tipo_movimiento === 'VENTA') {
         const prod = (m.id_producto ? productMap.get(m.id_producto) : undefined) || m.producto;
-        bucket.unidades += qty;
+        bucket.unidadesVendidas += qty;
         bucket.monto += qty * Number(prod?.precio_venta || 0);
       }
     }
 
     const maxMonto = Math.max(...days.map((d) => d.monto), 1);
-    return { days, maxMonto };
+    const maxUnidadesTotales = Math.max(...days.map((d) => d.unidadesTotales), 1);
+    return { days, maxMonto, maxUnidadesTotales };
   }, [movements, products]);
 
   // Productos con mayor urgencia de atención
@@ -322,6 +347,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ))}
         </div>
       </div>
+
+      {movementsError && (
+        <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-600" />
+          <span>
+            No se pudieron leer los movimientos en Supabase: <strong>{movementsError}</strong>. Si iniciaste en modo demo sin contraseña real, inicia sesión con un usuario registrado para consultar datos protegidos por RLS.
+          </span>
+        </div>
+      )}
 
       {/* 4 Tarjetas KPI Principales */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -452,40 +486,74 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Gráfico de Ventas Últimos 7 Días + Salud de Stock */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        {/* Gráfico de barras de ventas últimos 7 días */}
+        {/* Gráfico de barras de ventas / movimientos últimos 7 días */}
         <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Ventas de los Últimos 7 Días
+                {chartMode === 'ventas'
+                  ? 'Ventas de los Últimos 7 Días'
+                  : 'Actividad de Inventario (7 Días)'}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Monto cobrado por día según movimientos registrados en caja
+                {chartMode === 'ventas'
+                  ? 'Monto cobrado por día según movimientos de tipo VENTA en caja'
+                  : 'Unidades movilizadas por día (ventas, ingresos, traslados y auditorías)'}
               </p>
             </div>
-            <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 rounded-full">
-              En vivo
-            </span>
+            <div className="flex p-0.5 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setChartMode('ventas')}
+                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                  chartMode === 'ventas'
+                    ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm'
+                    : 'text-slate-500'
+                }`}
+              >
+                Ventas (S/)
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('actividad')}
+                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                  chartMode === 'actividad'
+                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-500'
+                }`}
+              >
+                Movimientos
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-7 gap-2 items-end h-40 pt-6 pb-1 px-1">
+          <div className="grid grid-cols-7 gap-2 items-end pt-3 pb-1 px-1">
             {last7DaysChart.days.map((day) => {
-              const heightPct =
-                day.monto > 0 ? Math.max(12, Math.round((day.monto / last7DaysChart.maxMonto) * 100)) : 4;
+              const value = chartMode === 'ventas' ? day.monto : day.unidadesTotales;
+              const maxVal =
+                chartMode === 'ventas' ? last7DaysChart.maxMonto : last7DaysChart.maxUnidadesTotales;
+              const heightPct = value > 0 ? Math.max(14, Math.round((value / maxVal) * 100)) : 5;
+
               return (
-                <div key={day.key} className="flex flex-col items-center h-full justify-end gap-1 group">
+                <div key={day.key} className="flex flex-col items-center gap-1">
                   <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-full">
-                    {day.monto > 0 ? `S/${day.monto.toFixed(0)}` : '—'}
+                    {value > 0
+                      ? chartMode === 'ventas'
+                        ? `S/${day.monto.toFixed(0)}`
+                        : `${day.unidadesTotales}u`
+                      : '—'}
                   </span>
-                  <div className="w-full max-w-[38px] flex-1 flex items-end justify-center">
+                  <div className="w-full max-w-[38px] h-28 flex items-end justify-center">
                     <div
                       className={`w-full rounded-t-xl transition-all ${
-                        day.monto > 0
-                          ? 'bg-gradient-to-t from-emerald-600 to-teal-400 shadow-sm'
+                        value > 0
+                          ? chartMode === 'ventas'
+                            ? 'bg-gradient-to-t from-emerald-600 to-teal-400 shadow-sm'
+                            : 'bg-gradient-to-t from-blue-600 to-indigo-400 shadow-sm'
                           : 'bg-slate-100 dark:bg-slate-800'
                       }`}
                       style={{ height: `${heightPct}%` }}
-                      title={`${day.label}: ${formatCurrency(day.monto)} (${day.unidades} un.)`}
+                      title={`${day.label}: ${formatCurrency(day.monto)} (${day.unidadesVendidas} un. vendidas, ${day.movimientosCount} mov.)`}
                     />
                   </div>
                   <span className="text-[10px] text-slate-500 capitalize text-center leading-tight">
