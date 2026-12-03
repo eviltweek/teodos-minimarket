@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ProductoConDetalle, Proveedor, UbicacionAfectada } from '@/types/database';
 import { InventoryService } from '@/lib/inventoryService';
 import { useAuth } from '@/context/AuthContext';
-import { findProductByBarcode } from '@/lib/utils';
+import { findProductByBarcode, formatCurrency } from '@/lib/utils';
 import { 
   X, 
   Camera, 
@@ -13,6 +13,7 @@ import {
   Building2, 
   CheckCircle2, 
   AlertCircle,
+  AlertTriangle,
   Barcode
 } from 'lucide-react';
 
@@ -102,6 +103,7 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
       setProveedorId(suppliersList[0]?.id_proveedor || '');
     } else if (productsList.length > 0 && !isNewProduct) {
       setSelectedProductId(productsList[0].id_producto);
+      setPrecioVenta(Number(productsList[0].precio_venta || 0));
       setProveedorId(productsList[0].id_proveedor || suppliersList[0]?.id_proveedor || '');
       setPreviewUrl(productsList[0].imagen_url || null);
     }
@@ -170,7 +172,7 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
         nombre: isNewProduct ? nombre : undefined,
         codigoBarras: isNewProduct ? codigoBarras : undefined,
         unidades: isNewProduct ? unidades : undefined,
-        precioVenta: isNewProduct ? precioVenta : undefined,
+        precioVenta: Number(precioVenta) > 0 ? Number(precioVenta) : undefined,
         proveedorId,
         cantidad: Number(cantidad),
         precioCosto: Number(precioCosto),
@@ -200,6 +202,12 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
   const currentSelected = productsList.find(p => p.id_producto === selectedProductId);
   const currentTotal = currentSelected ? Number(currentSelected.total_stock || 0) : 0;
   const projectedTotal = currentTotal + Number(cantidad || 0);
+
+  const numericCosto = Number(precioCosto || 0);
+  const numericVenta = Number(precioVenta || 0);
+  const isVentaMenorAlCosto = numericCosto > 0 && numericVenta > 0 && numericVenta < numericCosto;
+  const isVentaIgualAlCosto = numericCosto > 0 && numericVenta > 0 && numericVenta === numericCosto;
+  const diferenciaPrecio = numericVenta - numericCosto;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 animate-fade-in overflow-y-auto">
@@ -428,7 +436,11 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
                 step="0.01"
                 value={precioVenta}
                 onChange={(e) => setPrecioVenta(Number(e.target.value))}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-bold text-emerald-600"
+                className={`w-full px-3 py-2 text-xs rounded-xl border bg-white dark:bg-slate-800 font-bold transition-colors ${
+                  isVentaMenorAlCosto
+                    ? 'border-amber-500 ring-2 ring-amber-400/40 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-300 dark:border-slate-700 text-emerald-600'
+                }`}
               />
             </div>
             <div>
@@ -445,6 +457,30 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
               </select>
             </div>
           </div>
+
+          {/* Warning no bloqueante si el precio de venta es menor o igual al costo */}
+          {isVentaMenorAlCosto && (
+            <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 rounded-2xl text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  Advertencia: El precio de venta ({formatCurrency(numericVenta)}) es menor al costo ({formatCurrency(numericCosto)})
+                </p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                  Se generaría una pérdida de <strong>{formatCurrency(Math.abs(diferenciaPrecio))}</strong> por unidad. Puedes continuar y guardar el registro si es una oferta o liquidación.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {isVentaIgualAlCosto && (
+            <div className="p-2.5 bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800 rounded-xl text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-500" />
+              <span>
+                Aviso: El precio de venta es igual al costo ({formatCurrency(numericCosto)}). El margen de ganancia sería 0%.
+              </span>
+            </div>
+          )}
 
           {/* Carga de Fotos a Supabase Storage */}
           <div>

@@ -11,6 +11,7 @@ import { QuickTransferModal } from '@/components/inventory/QuickTransferModal';
 import { FaltantesList } from '@/components/inventory/FaltantesList';
 import { PosCheckoutModal } from '@/components/sales/PosCheckoutModal';
 import { CostHistoryView } from '@/components/reports/CostHistoryView';
+import { DashboardView } from '@/components/reports/DashboardView';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { DatabaseDiagnosticModal } from '@/components/admin/DatabaseDiagnosticModal';
@@ -646,6 +647,19 @@ export default function Home() {
           />
         )}
 
+        {/* TAB: DASHBOARD DE STOCKS Y VENTAS */}
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            products={products}
+            suppliers={suppliers}
+            onGoToTab={(tab) => {
+              setScanFeedbackMsg(null);
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
         {/* TAB: COSTOS (HU 4) - Solo Admin */}
         {activeTab === 'costos' && <CostHistoryView />}
       </main>
@@ -656,6 +670,7 @@ export default function Home() {
         onTabChange={(tab) => {
           setScanFeedbackMsg(null);
           setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         faltantesCount={totalFaltantesCount}
       />

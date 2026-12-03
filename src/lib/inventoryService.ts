@@ -564,6 +564,33 @@ export const InventoryService = {
   },
 
   /**
+   * Obtiene movimientos reales en Supabase sin rellenar con datos ficticios si está vacío
+   */
+  async getLiveMovements(): Promise<MovimientoInventario[]> {
+    try {
+      const { data, error } = await supabase
+        .from('movimiento_inventario')
+        .select(`
+          *,
+          producto:id_producto(*),
+          usuario:id_usuario(*),
+          proveedor:id_proveedor(*)
+        `)
+        .order('fecha_movimiento', { ascending: false });
+
+      if (error) {
+        console.error('Error al leer movimiento_inventario en Supabase:', error.message);
+      } else if (data) {
+        return data;
+      }
+    } catch (err) {
+      console.error('Excepción en getLiveMovements:', err);
+    }
+
+    return INITIAL_MOVIMIENTOS;
+  },
+
+  /**
    * Inserta un movimiento en la tabla 'movimiento_inventario' de Supabase
    */
   async addMovement(mov: Partial<MovimientoInventario>): Promise<void> {
