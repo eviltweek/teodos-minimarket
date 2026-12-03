@@ -70,3 +70,23 @@ export function playScannerBeep(): void {
     // Audio context not allowed or unsupported
   }
 }
+
+/**
+ * Busca un producto por código de barras con limpieza de espacios y compatibilidad UPC-A / EAN-13
+ */
+export function findProductByBarcode<T extends { codigo_barras?: string | null }>(
+  products: T[],
+  rawCode: string
+): T | undefined {
+  const clean = rawCode.trim().toLowerCase();
+  if (!clean) return undefined;
+
+  return products.find((p) => {
+    const dbCode = (p.codigo_barras || '').trim().toLowerCase();
+    if (!dbCode) return false;
+    if (dbCode === clean) return true;
+    if (dbCode.length === 13 && clean.length === 12 && dbCode === `0${clean}`) return true;
+    if (clean.length === 13 && dbCode.length === 12 && clean === `0${dbCode}`) return true;
+    return false;
+  });
+}

@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ProductoConDetalle } from '@/types/database';
 import { InventoryService } from '@/lib/inventoryService';
 import { useAuth } from '@/context/AuthContext';
-import { formatCurrency, playScannerBeep } from '@/lib/utils';
+import { formatCurrency, playScannerBeep, findProductByBarcode } from '@/lib/utils';
 import { 
   ShoppingCart, 
   Trash2, 
@@ -16,7 +16,8 @@ import {
   QrCode, 
   CreditCard, 
   Banknote, 
-  Receipt 
+  Receipt,
+  CheckCircle2
 } from 'lucide-react';
 
 interface CartItem {
@@ -28,12 +29,16 @@ interface PosCheckoutModalProps {
   products: ProductoConDetalle[];
   onSaleComplete: () => void;
   onOpenScanner: () => void;
+  scannedBarcodeEvent?: { code: string; timestamp: number } | null;
+  onClearScannedBarcode?: () => void;
 }
 
 export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
   products,
   onSaleComplete,
   onOpenScanner,
+  scannedBarcodeEvent,
+  onClearScannedBarcode,
 }) => {
   const { profile } = useAuth();
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -41,18 +46,19 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'EFECTIVO' | 'YAPE' | 'TARJETA'>('EFECTIVO');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [scanSuccessMsg, setScanSuccessMsg] = useState<string | null>(null);
   const [completedSale, setCompletedSale] = useState<{ total: number; count: number; date: string } | null>(null);
 
   // Filtrar productos para agregar rápido
   const filteredProducts = products.filter(p => {
-    const term = searchTerm.toLowerCase();
+    const term = searchTerm.toLowerCase().trim();
     return (
-      (p.nombre?.toLowerCase().includes(term) || p.codigo_barras.includes(term)) &&
+      (p.nombre?.toLowerCase().includes(term) || p.codigo_barras.toLowerCase().includes(term)) &&
       Number(p.stock_gondola || 0) > 0
     );
   }).slice(0, 6);
 
-  const addToCart = (product: ProductoConDetalle) => {
+  const addToCart = useCallback((product: ProductoConDetalle) => {
     setErrorMsg(null);
     playScannerBeep();
     const gondola = Number(product.stock_gondola || 0);
@@ -73,7 +79,30 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
         return [...prev, { product, quantity: 1 }];
       }
     });
-  };
+  }, []);
+
+  // Procesar código escaneado con cámara dentro de POS
+  useEffect(() => {
+    if (!scannedBarcodeEvent?.code) return;
+
+    const found = findProductByBarcode(products, scannedBarcodeEvent.code);
+    if (found) {
+      if (Number(found.stock_gondola || 0) > 0) {
+        addToCart(found);
+        setScanSuccessMsg(`Agregado a caja: ${found.nombre}`);
+        setSearchTerm('');
+      } else {
+        setScanSuccessMsg(null);
+        setErrorMsg(`"${found.nombre}" no tiene stock disponible en góndola (0 unidades). Traslada desde almacén primero.`);
+      }
+    } else {
+      setScanSuccessMsg(null);
+      setSearchTerm(scannedBarcodeEvent.code);
+      setErrorMsg(`Código "${scannedBarcodeEvent.code}" no encontrado en el catálogo de Teodos.`);
+    }
+
+    onClearScannedBarcode?.();
+  }, [scannedBarcodeEvent, products, addToCart, onClearScannedBarcode]);
 
   const updateQuantity = (productId: string, delta: number) => {
     setErrorMsg(null);
@@ -196,6 +225,18 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
         </div>
       )}
 
+      {scanSuccessMsg && (
+        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-600" />
+            <span>{scanSuccessMsg}</span>
+          </div>
+          <button onClick={() => setScanSuccessMsg(null)} className="text-emerald-500 hover:text-emerald-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {errorMsg && (
         <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-2xl text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -206,7 +247,7 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
       {/* Buscador rápido de producto para agregar al carrito */}
       <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1.5">
-          Buscar producto para cobrar (Nombre o Código):
+          Buscar o escanear producto para cobrar (Nombre o Código):
         </label>
         <div className="flex gap-2">
           <input
@@ -214,6 +255,20 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
             placeholder="ej. Inca Kola, Gloria, 7750..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchTerm.trim()) {
+                e.preventDefault();
+                const exact = findProductByBarcode(products, searchTerm);
+                if (exact && Number(exact.stock_gondola || 0) > 0) {
+                  addToCart(exact);
+                  setScanSuccessMsg(`Agregado a caja: ${exact.nombre}`);
+                  setSearchTerm('');
+                } else if (filteredProducts.length === 1) {
+                  addToCart(filteredProducts[0]);
+                  setSearchTerm('');
+                }
+              }
+            }}
             className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
           {searchTerm && (
@@ -224,6 +279,15 @@ export const PosCheckoutModal: React.FC<PosCheckoutModalProps> = ({
               Limpiar
             </button>
           )}
+          <button
+            type="button"
+            onClick={onOpenScanner}
+            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 flex-shrink-0 active:scale-95 transition-all"
+            title="Escanear código de barras con cámara"
+          >
+            <Barcode className="w-4 h-4" />
+            <span className="hidden sm:inline">Escanear</span>
+          </button>
         </div>
 
         {/* Sugerencias rápidas */}

@@ -20,6 +20,7 @@ import { SuppliersList } from '@/components/suppliers/SuppliersList';
 import { InventoryService } from '@/lib/inventoryService';
 import { ProductoConDetalle, Proveedor } from '@/types/database';
 import { useAuth } from '@/context/AuthContext';
+import { findProductByBarcode } from '@/lib/utils';
 import { 
   Search, 
   Barcode, 
@@ -28,7 +29,8 @@ import {
   Plus, 
   RefreshCw, 
   ArrowRightLeft,
-  Store
+  Store,
+  AlertCircle
 } from 'lucide-react';
 
 export default function Home() {
@@ -55,6 +57,7 @@ export default function Home() {
 
   // Estado de Modales
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scannerTarget, setScannerTarget] = useState<'tab' | 'income'>('tab');
   const [isIncomeOpen, setIsIncomeOpen] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
@@ -62,8 +65,18 @@ export default function Home() {
   const [isDbSetupOpen, setIsDbSetupOpen] = useState(false);
   const [isAddSupplierOpen, setIsAddSupplierOpen] = useState(false);
 
-  // Producto seleccionado para acciones individuales
+  // Producto seleccionado y resultados de escaneo
   const [selectedProduct, setSelectedProduct] = useState<ProductoConDetalle | null>(null);
+  const [incomeInitialBarcode, setIncomeInitialBarcode] = useState<string | null>(null);
+  const [posScannedBarcode, setPosScannedBarcode] = useState<{ code: string; timestamp: number } | null>(null);
+  const [incomeScannedBarcode, setIncomeScannedBarcode] = useState<{ code: string; timestamp: number } | null>(null);
+  const [scanFeedbackMsg, setScanFeedbackMsg] = useState<{ text: string; barcode?: string } | null>(null);
+
+  const openScanner = useCallback((target: 'tab' | 'income' = 'tab') => {
+    setScanFeedbackMsg(null);
+    setScannerTarget(target);
+    setIsScannerOpen(true);
+  }, []);
 
   // Cargar datos
   const loadData = useCallback(async () => {
@@ -90,22 +103,65 @@ export default function Home() {
   };
 
   // Manejador de Escaneo de Código de Barras
-  const handleScanSuccess = (code: string) => {
-    setSearchQuery(code);
-    const found = products.find(p => p.codigo_barras.toLowerCase() === code.toLowerCase());
-    if (found) {
-      if (activeTab === 'auditoria') {
+  const handleScanSuccess = useCallback((code: string) => {
+    const cleanCode = code.trim();
+    if (!cleanCode) return;
+
+    // Si el escáner fue abierto desde el formulario de Ingreso (HU 3)
+    if (scannerTarget === 'income') {
+      setIncomeScannedBarcode({ code: cleanCode, timestamp: Date.now() });
+      return;
+    }
+
+    // Si estamos en Caja / POS (HU 7), permanecer en Ventas y agregar directo al carrito
+    if (activeTab === 'ventas') {
+      setPosScannedBarcode({ code: cleanCode, timestamp: Date.now() });
+      return;
+    }
+
+    const found = findProductByBarcode(products, cleanCode);
+
+    if (activeTab === 'auditoria') {
+      if (found) {
+        setScanFeedbackMsg(null);
         setSelectedProduct(found);
         setIsAuditOpen(true);
-      } else if (activeTab === 'ingreso') {
-        setSelectedProduct(found);
-        setIsIncomeOpen(true);
       } else {
-        // En pestaña inventario o ventas
-        setActiveTab('inventario');
+        setScanFeedbackMsg({
+          text: `Código "${cleanCode}" no encontrado en el catálogo para auditar.`,
+          barcode: cleanCode,
+        });
       }
+      return;
     }
-  };
+
+    if (activeTab === 'ingreso') {
+      setScanFeedbackMsg(null);
+      if (found) {
+        setSelectedProduct(found);
+        setIncomeInitialBarcode(null);
+      } else {
+        setSelectedProduct(null);
+        setIncomeInitialBarcode(cleanCode);
+      }
+      setIsIncomeOpen(true);
+      return;
+    }
+
+    // Inventario (HU 1) u otra pestaña: ir a Inventario y mostrar el producto
+    setActiveTab('inventario');
+    setStockFilter('all');
+    if (found) {
+      setSearchQuery(found.codigo_barras);
+      setScanFeedbackMsg(null);
+    } else {
+      setSearchQuery(cleanCode);
+      setScanFeedbackMsg({
+        text: `Código escaneado "${cleanCode}" aún no está registrado en el catálogo.`,
+        barcode: cleanCode,
+      });
+    }
+  }, [scannerTarget, activeTab, products]);
 
   // Acciones Rápidas
   const handleQuickTransfer = (product: ProductoConDetalle) => {
@@ -270,7 +326,7 @@ export default function Home() {
 
               {/* Botón de Escanear Código con la Cámara */}
               <button
-                onClick={() => setIsScannerOpen(true)}
+                onClick={() => openScanner('tab')}
                 className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow-md shadow-emerald-600/20 transition-all flex-shrink-0"
                 title="Escanear con cámara"
               >
@@ -283,6 +339,7 @@ export default function Home() {
                 <button
                   onClick={() => {
                     setSelectedProduct(null);
+                    setIncomeInitialBarcode(null);
                     setIsIncomeOpen(true);
                   }}
                   className="p-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl transition-colors flex-shrink-0"
@@ -353,7 +410,11 @@ export default function Home() {
                   Prueba cambiando el término de búsqueda o registra un nuevo producto en catálogo.
                 </p>
                 <button
-                  onClick={() => setIsIncomeOpen(true)}
+                  onClick={() => {
+                    setSelectedProduct(null);
+                    setIncomeInitialBarcode(searchQuery.trim() || null);
+                    setIsIncomeOpen(true);
+                  }}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm"
                 >
                   + Ingresar Nuevo Producto
@@ -380,7 +441,9 @@ export default function Home() {
           <PosCheckoutModal
             products={products}
             onSaleComplete={loadData}
-            onOpenScanner={() => setIsScannerOpen(true)}
+            onOpenScanner={() => openScanner('tab')}
+            scannedBarcodeEvent={posScannedBarcode}
+            onClearScannedBarcode={() => setPosScannedBarcode(null)}
           />
         )}
 
@@ -397,16 +460,26 @@ export default function Home() {
               <p className="text-xs text-slate-500 max-w-md mx-auto mb-4">
                 Registra la recepción de productos de proveedores, sube fotos a Supabase Storage y actualiza automáticamente el stock en almacén o góndola.
               </p>
-              <button
-                onClick={() => {
-                  setSelectedProduct(null);
-                  setIsIncomeOpen(true);
-                }}
-                className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-2xl text-xs font-black shadow-lg shadow-emerald-600/25 transition-all inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Abrir Formulario de Ingreso</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  onClick={() => openScanner('tab')}
+                  className="px-5 py-3 bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-white rounded-2xl text-xs font-black shadow-md transition-all inline-flex items-center gap-2"
+                >
+                  <Barcode className="w-4 h-4 text-emerald-400" />
+                  <span>Escanear Producto</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setSelectedProduct(null);
+                    setIncomeInitialBarcode(null);
+                    setIsIncomeOpen(true);
+                  }}
+                  className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-2xl text-xs font-black shadow-lg shadow-emerald-600/25 transition-all inline-flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Abrir Formulario de Ingreso</span>
+                </button>
+              </div>
             </div>
 
             {/* Acceso rápido a productos existentes para registrar compra */}
@@ -516,13 +589,24 @@ export default function Home() {
                   </div>
                 </div>
                 <button
-                  onClick={() => setIsScannerOpen(true)}
-                  className="px-3 py-1.5 bg-white text-purple-900 rounded-xl text-xs font-bold shadow-sm"
+                  onClick={() => openScanner('tab')}
+                  className="px-3 py-1.5 bg-white text-purple-900 rounded-xl text-xs font-bold shadow-sm flex items-center gap-1"
                 >
-                  Escanear
+                  <Barcode className="w-3.5 h-3.5" />
+                  <span>Escanear</span>
                 </button>
               </div>
             </div>
+
+            {scanFeedbackMsg && (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{scanFeedbackMsg.text}</span>
+                </div>
+                <button onClick={() => setScanFeedbackMsg(null)} className="font-bold px-1.5">×</button>
+              </div>
+            )}
 
             <div className="space-y-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
@@ -569,7 +653,10 @@ export default function Home() {
       {/* Navegación Inferior Móvil Fija */}
       <BottomNav
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          setScanFeedbackMsg(null);
+          setActiveTab(tab);
+        }}
         faltantesCount={totalFaltantesCount}
       />
 
@@ -579,16 +666,32 @@ export default function Home() {
         onClose={() => setIsScannerOpen(false)}
         onScanSuccess={handleScanSuccess}
         productsList={products}
+        title={
+          scannerTarget === 'income'
+            ? 'Escanear Código para Ingreso'
+            : activeTab === 'ventas'
+            ? 'Escanear Producto para Cobrar'
+            : activeTab === 'auditoria'
+            ? 'Escanear Producto para Auditar'
+            : 'Escanear Código de Barras'
+        }
       />
 
       <IncomeFormModal
         isOpen={isIncomeOpen}
-        onClose={() => setIsIncomeOpen(false)}
+        onClose={() => {
+          setIsIncomeOpen(false);
+          setIncomeInitialBarcode(null);
+        }}
         onSuccess={loadData}
         initialProduct={selectedProduct}
+        initialBarcode={incomeInitialBarcode}
         productsList={products}
         suppliersList={suppliers}
         onOpenAddSupplier={() => setIsAddSupplierOpen(true)}
+        onOpenScanner={() => openScanner('income')}
+        scannedBarcodeEvent={incomeScannedBarcode}
+        onClearScannedBarcode={() => setIncomeScannedBarcode(null)}
       />
 
       <AuditModal

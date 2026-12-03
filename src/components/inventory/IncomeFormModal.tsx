@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ProductoConDetalle, Proveedor, UbicacionAfectada } from '@/types/database';
 import { InventoryService } from '@/lib/inventoryService';
 import { useAuth } from '@/context/AuthContext';
+import { findProductByBarcode } from '@/lib/utils';
 import { 
   X, 
   Camera, 
@@ -11,7 +12,8 @@ import {
   PackagePlus, 
   Building2, 
   CheckCircle2, 
-  AlertCircle 
+  AlertCircle,
+  Barcode
 } from 'lucide-react';
 
 interface IncomeFormModalProps {
@@ -19,9 +21,13 @@ interface IncomeFormModalProps {
   onClose: () => void;
   onSuccess: () => void;
   initialProduct?: ProductoConDetalle | null;
+  initialBarcode?: string | null;
   productsList: ProductoConDetalle[];
   suppliersList: Proveedor[];
   onOpenAddSupplier?: () => void;
+  onOpenScanner?: () => void;
+  scannedBarcodeEvent?: { code: string; timestamp: number } | null;
+  onClearScannedBarcode?: () => void;
 }
 
 export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
@@ -29,9 +35,13 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
   onClose,
   onSuccess,
   initialProduct,
+  initialBarcode,
   productsList,
   suppliersList,
   onOpenAddSupplier,
+  onOpenScanner,
+  scannedBarcodeEvent,
+  onClearScannedBarcode,
 }) => {
   const { profile } = useAuth();
 
@@ -54,27 +64,8 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (initialProduct) {
-      setIsNewProduct(false);
-      setSelectedProductId(initialProduct.id_producto);
-      setNombre(initialProduct.nombre || '');
-      setCodigoBarras(initialProduct.codigo_barras || '');
-      setUnidades(initialProduct.unidades || 'Unidad');
-      setPrecioVenta(Number(initialProduct.precio_venta || 0));
-      setProveedorId(initialProduct.id_proveedor || suppliersList[0]?.id_proveedor || '');
-      setPreviewUrl(initialProduct.imagen_url || null);
-    } else {
-      if (productsList.length > 0 && !isNewProduct) {
-        setSelectedProductId(productsList[0].id_producto);
-        setProveedorId(productsList[0].id_proveedor || suppliersList[0]?.id_proveedor || '');
-        setPreviewUrl(productsList[0].imagen_url || null);
-      }
-    }
-  }, [initialProduct, isOpen, productsList, suppliersList]);
-
   // Manejador al cambiar de producto seleccionado en el dropdown
-  const handleProductChange = (prodId: string) => {
+  const handleProductChange = useCallback((prodId: string) => {
     setSelectedProductId(prodId);
     const prod = productsList.find(p => p.id_producto === prodId);
     if (prod) {
@@ -85,7 +76,57 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
       if (prod.id_proveedor) setProveedorId(prod.id_proveedor);
       setPreviewUrl(prod.imagen_url || null);
     }
-  };
+  }, [productsList]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    if (initialProduct) {
+      setIsNewProduct(false);
+      setSelectedProductId(initialProduct.id_producto);
+      setNombre(initialProduct.nombre || '');
+      setCodigoBarras(initialProduct.codigo_barras || '');
+      setUnidades(initialProduct.unidades || 'Unidad');
+      setPrecioVenta(Number(initialProduct.precio_venta || 0));
+      setProveedorId(initialProduct.id_proveedor || suppliersList[0]?.id_proveedor || '');
+      setPreviewUrl(initialProduct.imagen_url || null);
+    } else if (initialBarcode) {
+      setIsNewProduct(true);
+      setNombre('');
+      setCodigoBarras(initialBarcode);
+      setUnidades('Unidad');
+      setPreviewUrl(null);
+      setSelectedFile(null);
+      setProveedorId(suppliersList[0]?.id_proveedor || '');
+    } else if (productsList.length > 0 && !isNewProduct) {
+      setSelectedProductId(productsList[0].id_producto);
+      setProveedorId(productsList[0].id_proveedor || suppliersList[0]?.id_proveedor || '');
+      setPreviewUrl(productsList[0].imagen_url || null);
+    }
+  }, [initialProduct, initialBarcode, isOpen, productsList, suppliersList]);
+
+  // Procesar escaneo realizado desde dentro del formulario de ingreso
+  useEffect(() => {
+    if (!isOpen || !scannedBarcodeEvent?.code) return;
+
+    const code = scannedBarcodeEvent.code;
+    const found = findProductByBarcode(productsList, code);
+    if (found) {
+      setIsNewProduct(false);
+      handleProductChange(found.id_producto);
+      setErrorMessage(null);
+      setSuccessMessage(`Producto detectado en catálogo: ${found.nombre}`);
+    } else {
+      setIsNewProduct(true);
+      setCodigoBarras(code);
+      setErrorMessage(null);
+      setSuccessMessage(`Código nuevo (${code}) capturado. Completa el nombre y datos del producto.`);
+    }
+
+    onClearScannedBarcode?.();
+  }, [isOpen, scannedBarcodeEvent, productsList, handleProductChange, onClearScannedBarcode]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -229,9 +270,21 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
 
           {!isNewProduct ? (
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Seleccionar Producto
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Seleccionar Producto
+                </label>
+                {onOpenScanner && (
+                  <button
+                    type="button"
+                    onClick={onOpenScanner}
+                    className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
+                  >
+                    <Barcode className="w-3.5 h-3.5" />
+                    <span>Escanear código</span>
+                  </button>
+                )}
+              </div>
               <select
                 value={selectedProductId}
                 onChange={(e) => handleProductChange(e.target.value)}
@@ -265,13 +318,25 @@ export const IncomeFormModal: React.FC<IncomeFormModalProps> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     Código de Barras
                   </label>
-                  <input
-                    type="text"
-                    placeholder="775..."
-                    value={codigoBarras}
-                    onChange={(e) => setCodigoBarras(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="775..."
+                      value={codigoBarras}
+                      onChange={(e) => setCodigoBarras(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                    />
+                    {onOpenScanner && (
+                      <button
+                        type="button"
+                        onClick={onOpenScanner}
+                        className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center justify-center flex-shrink-0 active:scale-95 transition-all"
+                        title="Escanear código de barras con cámara"
+                      >
+                        <Barcode className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
