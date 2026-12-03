@@ -11,6 +11,7 @@ import {
   ImagePlus,
   CheckCircle2,
   AlertCircle,
+  SwitchCamera,
 } from 'lucide-react';
 import { playScannerBeep } from '@/lib/utils';
 import { ProductoConDetalle } from '@/types/database';
@@ -144,7 +145,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         });
         scannerRef.current = scanner;
 
-        const scanConfig = {
+        const buildScanConfig = (trackConstraint: MediaTrackConstraints) => ({
           fps: 15,
           qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
             const width = Math.max(200, Math.min(340, Math.floor(viewfinderWidth * 0.85)));
@@ -153,10 +154,11 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           },
           disableFlip: false,
           videoConstraints: {
+            ...trackConstraint,
             width: { ideal: 1280 },
             height: { ideal: 720 },
           },
-        };
+        });
 
         let availableCameras: CameraOption[] = [];
         try {
@@ -172,22 +174,15 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
         let started = false;
 
-        if (availableCameras.length > 0) {
-          let targetIdx = preferredIdx;
-          if (targetIdx === undefined) {
-            // Priorizar cámara trasera si existe
-            const backIdx = availableCameras.findIndex((c) =>
-              /back|rear|trasera|environment/i.test(c.label)
-            );
-            targetIdx = backIdx >= 0 ? backIdx : availableCameras.length > 1 ? availableCameras.length - 1 : 0;
-          }
-          const safeIdx = targetIdx % availableCameras.length;
+        // 1. Si el usuario eligió explícitamente cambiar a una cámara por índice
+        if (preferredIdx !== undefined && availableCameras.length > 0) {
+          const safeIdx = preferredIdx % availableCameras.length;
           setActiveCameraIdx(safeIdx);
-
+          const camId = availableCameras[safeIdx].id;
           try {
             await scanner.start(
-              availableCameras[safeIdx].id,
-              scanConfig,
+              camId,
+              buildScanConfig({ deviceId: { exact: camId } }),
               (decodedText) => {
                 handleDecoded(decodedText);
               },
@@ -199,12 +194,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           }
         }
 
-        // Fallback por facingMode si no funcionó el deviceId directo
+        // 2. Por defecto: exigir SIEMPRE cámara trasera ('environment') primero
         if (!started) {
           try {
             await scanner.start(
-              { facingMode: 'environment' },
-              scanConfig,
+              { facingMode: { exact: 'environment' } },
+              buildScanConfig({ facingMode: { exact: 'environment' } }),
               (decodedText) => {
                 handleDecoded(decodedText);
               },
@@ -212,10 +207,50 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             );
             started = true;
           } catch {
-            // Último intento: cámara frontal (común en laptops/PC)
+            started = false;
+          }
+        }
+
+        // 3. Fallback buscando explícitamente etiqueta de cámara trasera en getCameras()
+        if (!started && availableCameras.length > 0) {
+          const backIdx = availableCameras.findIndex((c) =>
+            /back|rear|trasera|posterior|environment/i.test(c.label)
+          );
+          if (backIdx >= 0) {
+            setActiveCameraIdx(backIdx);
+            const camId = availableCameras[backIdx].id;
+            try {
+              await scanner.start(
+                camId,
+                buildScanConfig({ deviceId: { exact: camId } }),
+                (decodedText) => {
+                  handleDecoded(decodedText);
+                },
+                () => {}
+              );
+              started = true;
+            } catch {
+              started = false;
+            }
+          }
+        }
+
+        // 4. Fallback suave con facingMode 'environment' o cámara disponible (para PC/laptops sin cámara trasera)
+        if (!started) {
+          try {
+            await scanner.start(
+              { facingMode: 'environment' },
+              buildScanConfig({ facingMode: 'environment' }),
+              (decodedText) => {
+                handleDecoded(decodedText);
+              },
+              () => {}
+            );
+            started = true;
+          } catch {
             await scanner.start(
               { facingMode: 'user' },
-              scanConfig,
+              buildScanConfig({ facingMode: 'user' }),
               (decodedText) => {
                 handleDecoded(decodedText);
               },
@@ -227,6 +262,26 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
         if (started) {
           setIsScanning(true);
+
+          // Sincronizar lista de cámaras e índice activo después de obtener permisos
+          try {
+            const devices = availableCameras.length > 0 ? availableCameras : await Html5Qrcode.getCameras();
+            if (devices.length > 0) {
+              const mapped = devices.map((d, i) => ({
+                id: d.id,
+                label: d.label || `Cámara ${i + 1}`,
+              }));
+              setCameras(mapped);
+              const activeDeviceId = scanner.getRunningTrackSettings()?.deviceId;
+              if (activeDeviceId) {
+                const foundIdx = mapped.findIndex((c) => c.id === activeDeviceId);
+                if (foundIdx >= 0) setActiveCameraIdx(foundIdx);
+              }
+            }
+          } catch {
+            // Ignorar si no es posible leer settings de pista
+          }
+
           // Intentar habilitar enfoque continuo si la cámara lo soporta
           try {
             await scanner.applyVideoConstraints({
@@ -350,10 +405,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               <button
                 type="button"
                 onClick={handleSwitchCamera}
-                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition-colors"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
                 title="Cambiar cámara (Frontal / Trasera)"
               >
-                <RefreshCw className="w-4 h-4" />
+                <SwitchCamera className="w-4 h-4" />
               </button>
             )}
             <button
